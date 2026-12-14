@@ -64,7 +64,9 @@ loader.load('./capuchin_player_model_rigged.glb',g=>{
  const targetHeight=1.68;
  const scale=targetHeight/Math.max(size.y,.001);
  playerAvatar.scale.setScalar(scale);
- playerAvatar.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+ playerAvatar.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale-.18);
+ // Face the same direction as the headset camera; keep the body slightly in front of the camera rig.
+ playerAvatar.rotation.y=Math.PI;
  // In first-person, hide only head-level mesh pieces so the camera is not inside the avatar's face.
  playerAvatar.updateMatrixWorld(true);
  const fittedBounds=new THREE.Box3().setFromObject(playerAvatar);
@@ -225,7 +227,7 @@ function updateHands(dt){
  clampPlayer();
 }
 function animate(){
- const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(playerMixer)playerMixer.update(dt);if(caughtCooldown>0)caughtCooldown-=dt;
+ const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(playerMixer)playerMixer.update(dt);if(playerAvatar)playerAvatar.rotation.y=camera.rotation.y+Math.PI;if(caughtCooldown>0)caughtCooldown-=dt;
  if(started){
   if(renderer.xr.isPresenting){updateHands(dt);}
   else{

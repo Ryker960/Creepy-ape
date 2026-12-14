@@ -47,8 +47,9 @@ scene.add(new THREE.HemisphereLight(0x8da6ad,0x141014,1.05));
 const ambient=new THREE.AmbientLight(0x26343a,.35); scene.add(ambient);
 const flash=new THREE.SpotLight(0xd9edf0,24,22,Math.PI/7,.55,1.5); flash.position.set(0,1.5,0); flash.target.position.set(0,1.2,-1); camera.add(flash); camera.add(flash.target);
 const loader=new GLTFLoader(); let map=null;
+const collisionMeshes=[];
 loader.load('./abandoned_research_lab.glb',g=>{
- map=g.scene; map.traverse(o=>{if(o.isMesh){o.frustumCulled=true; if(o.material){o.material.side=THREE.DoubleSide;}}});
+ map=g.scene; map.traverse(o=>{if(o.isMesh){o.frustumCulled=true; if(o.material){o.material.side=THREE.DoubleSide;} o.updateWorldMatrix(true,false); collisionMeshes.push(o);}});
  scene.add(map);
 },undefined,e=>{console.error('Lab map failed to load',e); document.getElementById('objective').textContent='MAP LOAD ERROR — check GLB filename';});
 
@@ -87,7 +88,29 @@ for(const side of [-1,1]){
 }
 monster.position.set(11,0,-7); monster.visible=false;
 
-const controllers=[]; const handMeshes=[]; const prevHands=[new THREE.Vector3(),new THREE.Vector3()]; const handVel=[new THREE.Vector3(),new THREE.Vector3()]; let locomotionReady=false;
+const controllers=[]; const handMeshes=[]; const prevHands=[new THREE.Vector3(),new THREE.Vector3()]; const handVel=[new THREE.Vector3(),new THREE.Vector3()]; const handWasTouching=[false,false]; let locomotionReady=false;
+// Gorilla-style body physics: controller pushes create impulses; momentum and gravity continue between pushes.
+const playerVelocity=new THREE.Vector3();
+const handRay=new THREE.Raycaster(); handRay.near=0; handRay.far=.19;
+const bodyRay=new THREE.Raycaster(); bodyRay.near=0; bodyRay.far=.42;
+const rayDirs=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)];
+const worldHand=new THREE.Vector3(), handDelta=new THREE.Vector3(), bodyOrigin=new THREE.Vector3(), horizontalStep=new THREE.Vector3();
+function handTouchesSurface(pos){
+ if(pos.y<=.16)return true;
+ if(!collisionMeshes.length)return false;
+ for(const dir of rayDirs){handRay.set(pos,dir);if(handRay.intersectObjects(collisionMeshes,false).length)return true;}
+ return false;
+}
+function moveBodyWithCollision(step){
+ if(step.lengthSq()<1e-10)return;
+ if(collisionMeshes.length){
+  bodyOrigin.set(rig.position.x,Math.max(.45,camera.position.y*.55),rig.position.z);
+  const dir=step.clone().normalize();bodyRay.far=Math.max(.12,step.length()+.28);bodyRay.set(bodyOrigin,dir);
+  const hits=bodyRay.intersectObjects(collisionMeshes,false);
+  if(hits.length&&hits[0].distance<bodyRay.far){const allowed=Math.max(0,hits[0].distance-.24);step.setLength(Math.min(step.length(),allowed));}
+ }
+ rig.position.add(step);
+}
 for(let i=0;i<2;i++){
  const c=renderer.xr.getController(i); rig.add(c); controllers.push(c);
  const ball=new THREE.Mesh(new THREE.SphereGeometry(.105,8,6),new THREE.MeshStandardMaterial({color:i?0x69a9bc:0xd5dfe2,roughness:.5})); c.add(ball); handMeshes.push(ball);
@@ -141,13 +164,35 @@ function updateGore(dt){
   if(p.life<=0){scene.remove(p.mesh);if(p.mesh.geometry!==undefined)p.mesh.geometry.dispose();goreParticles.splice(i,1);}
  }
 }
-function respawn(){if(caughtCooldown>0)return;caughtCooldown=2.5;burst();rig.position.set(0,0,9.8);monster.position.set(11,0,-7);document.getElementById('objective').textContent='YOU WERE CAUGHT — KEEP MOVING';setTimeout(()=>document.getElementById('objective').textContent='OBJECTIVE: FIND THE EXIT',1700);}
-function clampPlayer(){rig.position.x=THREE.MathUtils.clamp(rig.position.x,-13.7,13.7);rig.position.z=THREE.MathUtils.clamp(rig.position.z,-10.8,10.8);rig.position.y=0;}
+function respawn(){if(caughtCooldown>0)return;caughtCooldown=2.5;burst();rig.position.set(0,0,9.8);playerVelocity.set(0,0,0);locomotionReady=false;handWasTouching[0]=handWasTouching[1]=false;monster.position.set(11,0,-7);document.getElementById('objective').textContent='YOU WERE CAUGHT — KEEP MOVING';setTimeout(()=>document.getElementById('objective').textContent='OBJECTIVE: FIND THE EXIT',1700);}
+function clampPlayer(){rig.position.x=THREE.MathUtils.clamp(rig.position.x,-13.7,13.7);rig.position.z=THREE.MathUtils.clamp(rig.position.z,-10.8,10.8);}
 function updateHands(dt){
  const session=renderer.xr.getSession(); if(!session)return;
  let active=0;
- for(let i=0;i<2;i++){const c=controllers[i];if(!c.visible)continue;active++;const p=c.position.clone();if(locomotionReady){const d=p.clone().sub(prevHands[i]);handVel[i].copy(d).multiplyScalar(1/Math.max(dt,.001));if(d.length()>.012){rig.position.addScaledVector(d,-.95);}}prevHands[i].copy(p);}
- if(active>0){locomotionReady=true;clampPlayer();}
+ for(let i=0;i<2;i++){
+  const c=controllers[i];if(!c.visible){handWasTouching[i]=false;continue;}active++;
+  c.getWorldPosition(worldHand);const touching=handTouchesSurface(worldHand);
+  if(locomotionReady&&touching){
+   handDelta.copy(worldHand).sub(prevHands[i]);
+   if(handDelta.length()>.0015){
+    // A planted hand stays against the surface while the body moves the opposite way.
+    const push=handDelta.clone().multiplyScalar(-1);
+    const impulse=push.multiplyScalar(1/Math.max(dt,.008));
+    playerVelocity.addScaledVector(impulse,.72);
+    if(worldHand.y<.24&&push.y>0)playerVelocity.y=Math.max(playerVelocity.y,Math.min(5.8,push.y/Math.max(dt,.008)*.8));
+   }
+  }
+  prevHands[i].copy(worldHand);handWasTouching[i]=touching;
+ }
+ if(active>0)locomotionReady=true;
+ // Gravity and air momentum. Ground contact stops downward motion, but upward push-off is preserved.
+ playerVelocity.y-=9.8*dt;
+ playerVelocity.multiplyScalar(Math.exp(-.42*dt));
+ const step=playerVelocity.clone().multiplyScalar(dt);
+ horizontalStep.set(step.x,0,step.z);moveBodyWithCollision(horizontalStep);
+ rig.position.y+=step.y;
+ if(rig.position.y<0){rig.position.y=0;if(playerVelocity.y<0)playerVelocity.y=0;}
+ clampPlayer();
 }
 function animate(){
  const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(caughtCooldown>0)caughtCooldown-=dt;

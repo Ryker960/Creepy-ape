@@ -74,7 +74,50 @@ const keys={}; addEventListener('keydown',e=>keys[e.code]=true); addEventListene
 renderer.domElement.addEventListener('mousedown',e=>{mouseDown=true;lastMouseX=e.clientX;lastMouseY=e.clientY;});
 addEventListener('mouseup',()=>mouseDown=false);
 addEventListener('mousemove',e=>{if(mouseDown&&!renderer.xr.isPresenting){desktopYaw-=(e.clientX-lastMouseX)*.003;desktopPitch=Math.max(-1.1,Math.min(1.1,desktopPitch-(e.clientY-lastMouseY)*.003));lastMouseX=e.clientX;lastMouseY=e.clientY;}});
-function burst(){const origin=new THREE.Vector3(rig.position.x,1,rig.position.z);for(let i=0;i<22;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.035+Math.random()*.045,5,4),new THREE.MeshBasicMaterial({color:0x78171b}));m.position.copy(origin);const v=new THREE.Vector3((Math.random()-.5)*5,Math.random()*4,(Math.random()-.5)*5);scene.add(m);let life=1.1;const tick=()=>{if(!m.parent)return;v.y-=9.8/60;m.position.addScaledVector(v,1/60);life-=1/60;if(life<=0){scene.remove(m);m.geometry.dispose();m.material.dispose();}else requestAnimationFrame(tick);};requestAnimationFrame(tick);}const v=document.getElementById('vignette');v.style.opacity='.85';setTimeout(()=>v.style.opacity='0',550);}
+const goreParticles=[];
+const meatMaterial=new THREE.MeshStandardMaterial({color:0x541016,roughness:.9,metalness:.06});
+const bloodMaterial=new THREE.MeshStandardMaterial({color:0x8f101b,roughness:.48,metalness:.08});
+function addGoreParticle(mesh,velocity,life,bounce){scene.add(mesh);goreParticles.push({mesh,velocity,life,bounce});}
+function burst(){
+ const origin=new THREE.Vector3(rig.position.x,0,rig.position.z);
+ // Fifteen chunky low-poly pieces with gravity and floor bounce.
+ for(let i=0;i<15;i++){
+  const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.11+Math.random()*.13,1),meatMaterial);
+  mesh.scale.set(.75+Math.random()*.8,.65+Math.random()*.9,.7+Math.random()*.8);
+  mesh.position.set(origin.x+(Math.random()-.5)*.35,.85+Math.random()*.45,origin.z+(Math.random()-.5)*.35);
+  const velocity=new THREE.Vector3((Math.random()-.5)*5,2.0+Math.random()*4.5,(Math.random()-.5)*5);
+  addGoreParticle(mesh,velocity,7.5,true);
+ }
+ // Forty small droplets in a fast outward spray.
+ for(let i=0;i<40;i++){
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(.018+Math.random()*.027,5,4),bloodMaterial);
+  mesh.position.set(origin.x,1+Math.random()*.3,origin.z);
+  const velocity=new THREE.Vector3((Math.random()-.5)*8,1.0+Math.random()*5,(Math.random()-.5)*8);
+  addGoreParticle(mesh,velocity,2.4+Math.random()*1.4,false);
+ }
+ // Three flat, dark-red floor stains that form a small puddle.
+ for(let i=0;i<3;i++){
+  const puddle=new THREE.Mesh(new THREE.CircleGeometry(.28+Math.random()*.28,16),new THREE.MeshBasicMaterial({color:0x41070d,transparent:true,opacity:.88,depthWrite:false}));
+  puddle.rotation.x=-Math.PI/2;
+  puddle.scale.set(1.0+Math.random()*.8,.65+Math.random()*.55,1);
+  puddle.position.set(origin.x+(Math.random()-.5)*.5,.035+i*.001,origin.z+(Math.random()-.5)*.5);
+  scene.add(puddle);
+ }
+ const v=document.getElementById('vignette');v.style.opacity='.9';setTimeout(()=>v.style.opacity='0',700);
+}
+function updateGore(dt){
+ for(let i=goreParticles.length-1;i>=0;i--){
+  const p=goreParticles[i];p.life-=dt;
+  p.velocity.y-=9.8*dt;p.mesh.position.addScaledVector(p.velocity,dt);
+  p.mesh.rotation.x+=dt*4;p.mesh.rotation.z+=dt*3;
+  if(p.mesh.position.y<.065){
+   p.mesh.position.y=.065;
+   if(p.bounce&&Math.abs(p.velocity.y)>.45){p.velocity.y=Math.abs(p.velocity.y)*.32;p.velocity.x*=.72;p.velocity.z*=.72;}
+   else{p.velocity.y=0;p.velocity.x*=.86;p.velocity.z*=.86;}
+  }
+  if(p.life<=0){scene.remove(p.mesh);if(p.mesh.geometry!==undefined)p.mesh.geometry.dispose();goreParticles.splice(i,1);}
+ }
+}
 function respawn(){if(caughtCooldown>0)return;caughtCooldown=2.5;burst();rig.position.set(0,0,9.8);monster.position.set(11,0,-7);document.getElementById('objective').textContent='YOU WERE CAUGHT — KEEP MOVING';setTimeout(()=>document.getElementById('objective').textContent='OBJECTIVE: FIND THE EXIT',1700);}
 function clampPlayer(){rig.position.x=THREE.MathUtils.clamp(rig.position.x,-13.7,13.7);rig.position.z=THREE.MathUtils.clamp(rig.position.z,-10.8,10.8);rig.position.y=0;}
 function updateHands(dt){
@@ -84,7 +127,7 @@ function updateHands(dt){
  if(active>0){locomotionReady=true;clampPlayer();}
 }
 function animate(){
- const dt=Math.min(clock.getDelta(),.04);if(caughtCooldown>0)caughtCooldown-=dt;
+ const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(caughtCooldown>0)caughtCooldown-=dt;
  if(started){
   if(renderer.xr.isPresenting){updateHands(dt);}
   else{

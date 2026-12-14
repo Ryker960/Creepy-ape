@@ -224,10 +224,34 @@ function updateHands(dt){
  if(rig.position.y<0){rig.position.y=0;if(playerVelocity.y<0)playerVelocity.y=0;}
  clampPlayer();
 }
+function updateJoystick(dt){
+ const session=renderer.xr.getSession();if(!session)return;
+ let stickX=0,stickY=0;
+ // Read the left Quest controller thumbstick from the WebXR gamepad.
+ for(const source of session.inputSources){
+  if(source.handedness!=='left'||!source.gamepad)continue;
+  const axes=source.gamepad.axes;
+  if(axes.length>=4){stickX=axes[2]||0;stickY=axes[3]||0;}
+  else if(axes.length>=2){stickX=axes[0]||0;stickY=axes[1]||0;}
+  break;
+ }
+ const deadzone=.16;
+ if(Math.abs(stickX)<deadzone)stickX=0;
+ if(Math.abs(stickY)<deadzone)stickY=0;
+ if(!stickX&&!stickY)return;
+ // Move relative to the direction the headset is facing.
+ const forward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+ forward.y=0;forward.normalize();
+ const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
+ const move=forward.multiplyScalar(-stickY).addScaledVector(right,stickX);
+ if(move.lengthSq()>1)move.normalize();
+ rig.position.addScaledVector(move,dt*3.6);
+ clampPlayer();
+}
 function animate(){
  const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(playerMixer)playerMixer.update(dt);if(playerAvatarRoot)playerAvatarRoot.rotation.y=camera.rotation.y+Math.PI;if(caughtCooldown>0)caughtCooldown-=dt;
  if(started){
-  if(renderer.xr.isPresenting){updateHands(dt);}
+  if(renderer.xr.isPresenting){updateJoystick(dt);}
   else{
    const forward=new THREE.Vector3(-Math.sin(desktopYaw),0,-Math.cos(desktopYaw));const right=new THREE.Vector3(Math.cos(desktopYaw),0,-Math.sin(desktopYaw));const move=new THREE.Vector3();
    if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);

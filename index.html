@@ -225,27 +225,50 @@ function updateHands(dt){
  clampPlayer();
 }
 function updateJoystick(dt){
- const session=renderer.xr.getSession();if(!session)return;
- let stickX=0,stickY=0;
- // Read the left Quest controller thumbstick from the WebXR gamepad.
+ const session=renderer.xr.getSession();
+ if(!session)return;
+ let stickX=0,stickY=0,foundLeft=false;
+ // Quest Browser can expose the thumbstick as axes 2/3 OR 0/1.
+ // Prefer 2/3 when active, but fall back to 0/1 if that pair is idle.
  for(const source of session.inputSources){
   if(source.handedness!=='left'||!source.gamepad)continue;
+  foundLeft=true;
   const axes=source.gamepad.axes;
-  if(axes.length>=4){stickX=axes[2]||0;stickY=axes[3]||0;}
-  else if(axes.length>=2){stickX=axes[0]||0;stickY=axes[1]||0;}
+  const x23=axes.length>=4?(axes[2]||0):0;
+  const y23=axes.length>=4?(axes[3]||0):0;
+  const x01=axes.length>=2?(axes[0]||0):0;
+  const y01=axes.length>=2?(axes[1]||0):0;
+  if(Math.hypot(x23,y23)>.08){stickX=x23;stickY=y23;}
+  else{stickX=x01;stickY=y01;}
   break;
  }
- const deadzone=.16;
+ // Also support a browser that reports the first XR controller as left
+ // but omits handedness on its input source.
+ if(!foundLeft){
+  const source=session.inputSources[0];
+  if(source&&source.gamepad){
+   const a=source.gamepad.axes;
+   if(a.length>=4&&Math.hypot(a[2]||0,a[3]||0)>.08){stickX=a[2]||0;stickY=a[3]||0;}
+   else if(a.length>=2){stickX=a[0]||0;stickY=a[1]||0;}
+  }
+ }
+ const deadzone=.14;
  if(Math.abs(stickX)<deadzone)stickX=0;
  if(Math.abs(stickY)<deadzone)stickY=0;
+ // Keep the on-screen hint useful while diagnosing controller input.
+ const hint=document.getElementById('hint');
+ if(hint&&renderer.xr.isPresenting)hint.textContent='LEFT STICK: move • Right stick: not assigned';
  if(!stickX&&!stickY)return;
- // Move relative to the direction the headset is facing.
+ // Flatten headset forward so looking up/down never changes walking direction.
  const forward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
- forward.y=0;forward.normalize();
+ forward.y=0;
+ if(forward.lengthSq()<.001)forward.set(0,0,-1);
+ forward.normalize();
  const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
  const move=forward.multiplyScalar(-stickY).addScaledVector(right,stickX);
  if(move.lengthSq()>1)move.normalize();
- rig.position.addScaledVector(move,dt*3.6);
+ // Direct kinematic movement: no hand contact or laser ray is required.
+ rig.position.addScaledVector(move,dt*4.5);
  clampPlayer();
 }
 function animate(){

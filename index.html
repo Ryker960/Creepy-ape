@@ -39,7 +39,7 @@ const scene=new THREE.Scene(); scene.background=new THREE.Color(0x05090b); scene
 const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.05,120);
 const rig=new THREE.Group(); rig.position.set(0,0,9.8); scene.add(rig); rig.add(camera); camera.position.set(0,1.65,0);
 const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight); renderer.xr.enabled=true;
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight); renderer.xr.enabled=true; renderer.xr.setReferenceSpaceType('local-floor');
 renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
 document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
@@ -53,33 +53,30 @@ loader.load('./abandoned_research_lab.glb',g=>{
  scene.add(map);
 },undefined,e=>{console.error('Lab map failed to load',e); document.getElementById('objective').textContent='MAP LOAD ERROR — check GLB filename';});
 
-// Load the uploaded player avatar and fit it to a human-sized first-person body.
-let playerAvatar=null, playerMixer=null;
+// Load the uploaded rigged capuchin as the local player's visible body.
+let playerAvatar=null, playerAvatarRoot=null, playerMixer=null;
 loader.load('./capuchin_player_model_rigged.glb',g=>{
+ playerAvatarRoot=new THREE.Group();
  playerAvatar=g.scene;
- playerAvatar.traverse(o=>{if(o.isMesh){o.frustumCulled=false; if(o.material){o.material.side=THREE.DoubleSide;}}});
+ playerAvatar.traverse(o=>{
+  if(o.isMesh){o.frustumCulled=false;if(o.material)o.material.side=THREE.DoubleSide;}
+ });
  const bounds=new THREE.Box3().setFromObject(playerAvatar);
  const size=bounds.getSize(new THREE.Vector3());
  const center=bounds.getCenter(new THREE.Vector3());
- const targetHeight=1.68;
- const scale=targetHeight/Math.max(size.y,.001);
+ const scale=1.68/Math.max(size.y,.001);
  playerAvatar.scale.setScalar(scale);
- playerAvatar.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale-.18);
- // Face the same direction as the headset camera; keep the body slightly in front of the camera rig.
- playerAvatar.rotation.y=Math.PI;
- // In first-person, hide only head-level mesh pieces so the camera is not inside the avatar's face.
- playerAvatar.updateMatrixWorld(true);
- const fittedBounds=new THREE.Box3().setFromObject(playerAvatar);
+ playerAvatar.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+ // Hide only separately named head meshes; never hide the entire upper body by height.
  playerAvatar.traverse(o=>{
   if(!o.isMesh)return;
-  const b=new THREE.Box3().setFromObject(o);
-  const c=b.getCenter(new THREE.Vector3());
-  if(c.y>1.43)o.visible=false;
+  if(/head|face|eye|eyeball/i.test(o.name))o.visible=false;
  });
- rig.add(playerAvatar);
+ playerAvatarRoot.add(playerAvatar);
+ rig.add(playerAvatarRoot);
  playerMixer=g.animations.length?new THREE.AnimationMixer(playerAvatar):null;
- if(playerMixer){g.animations.forEach(clip=>playerMixer.clipAction(clip).play());}
- console.log('Player avatar loaded:',g.animations.map(a=>a.name));
+ if(playerMixer)g.animations.forEach(clip=>playerMixer.clipAction(clip).play());
+ console.log('Loaded capuchin avatar',size,g.animations.map(a=>a.name));
 },undefined,e=>{
  console.error('Player avatar failed to load',e);
  document.getElementById('objective').textContent='PLAYER MODEL LOAD ERROR — check GLB filename';
@@ -127,8 +124,9 @@ const handRay=new THREE.Raycaster(); handRay.near=0; handRay.far=.19;
 const bodyRay=new THREE.Raycaster(); bodyRay.near=0; bodyRay.far=.42;
 const rayDirs=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)];
 const worldHand=new THREE.Vector3(), handDelta=new THREE.Vector3(), bodyOrigin=new THREE.Vector3(), horizontalStep=new THREE.Vector3();
-function handTouchesSurface(pos){
- if(pos.y<=.16)return true;
+function handTouchesSurface(pos,localPos){
+ // local-floor makes controller Y measured from the floor; arm reach allows a planted-hand zone.
+ if(localPos.y<=.92)return true;
  if(!collisionMeshes.length)return false;
  for(const dir of rayDirs){handRay.set(pos,dir);if(handRay.intersectObjects(collisionMeshes,false).length)return true;}
  return false;
@@ -203,15 +201,15 @@ function updateHands(dt){
  let active=0;
  for(let i=0;i<2;i++){
   const c=controllers[i];if(!c.visible){handWasTouching[i]=false;continue;}active++;
-  c.getWorldPosition(worldHand);const touching=handTouchesSurface(worldHand);
+  c.getWorldPosition(worldHand);const touching=handTouchesSurface(worldHand,c.position);
   if(locomotionReady&&touching){
    handDelta.copy(c.position).sub(prevHands[i]);
-   if(handDelta.length()>.0015){
-    // A planted hand stays against the surface while the body moves the opposite way.
+   if(handDelta.length()>.001){
+    // A planted hand pushes the body in the opposite direction of the hand's stroke.
     const push=handDelta.clone().multiplyScalar(-1);
     const impulse=push.multiplyScalar(1/Math.max(dt,.008));
-    playerVelocity.addScaledVector(impulse,.72);
-    if(worldHand.y<.24&&push.y>0)playerVelocity.y=Math.max(playerVelocity.y,Math.min(5.8,push.y/Math.max(dt,.008)*.8));
+    playerVelocity.addScaledVector(impulse,.9);
+    if(c.position.y<.92&&push.y>0)playerVelocity.y=Math.max(playerVelocity.y,Math.min(6.5,push.y/Math.max(dt,.008)*.9));
    }
   }
   prevHands[i].copy(c.position);handWasTouching[i]=touching;
@@ -227,7 +225,7 @@ function updateHands(dt){
  clampPlayer();
 }
 function animate(){
- const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(playerMixer)playerMixer.update(dt);if(playerAvatar)playerAvatar.rotation.y=camera.rotation.y+Math.PI;if(caughtCooldown>0)caughtCooldown-=dt;
+ const dt=Math.min(clock.getDelta(),.04);updateGore(dt);if(playerMixer)playerMixer.update(dt);if(playerAvatarRoot)playerAvatarRoot.rotation.y=camera.rotation.y+Math.PI;if(caughtCooldown>0)caughtCooldown-=dt;
  if(started){
   if(renderer.xr.isPresenting){updateHands(dt);}
   else{

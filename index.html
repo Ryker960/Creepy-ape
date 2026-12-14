@@ -173,7 +173,7 @@ function updateHands(dt){
   const c=controllers[i];if(!c.visible){handWasTouching[i]=false;continue;}active++;
   c.getWorldPosition(worldHand);const touching=handTouchesSurface(worldHand);
   if(locomotionReady&&touching){
-   handDelta.copy(worldHand).sub(prevHands[i]);
+   handDelta.copy(c.position).sub(prevHands[i]);
    if(handDelta.length()>.0015){
     // A planted hand stays against the surface while the body moves the opposite way.
     const push=handDelta.clone().multiplyScalar(-1);
@@ -182,7 +182,7 @@ function updateHands(dt){
     if(worldHand.y<.24&&push.y>0)playerVelocity.y=Math.max(playerVelocity.y,Math.min(5.8,push.y/Math.max(dt,.008)*.8));
    }
   }
-  prevHands[i].copy(worldHand);handWasTouching[i]=touching;
+  prevHands[i].copy(c.position);handWasTouching[i]=touching;
  }
  if(active>0)locomotionReady=true;
  // Gravity and air momentum. Ground contact stops downward motion, but upward push-off is preserved.

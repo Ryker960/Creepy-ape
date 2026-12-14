@@ -52,16 +52,39 @@ loader.load('./abandoned_research_lab.glb',g=>{
  scene.add(map);
 },undefined,e=>{console.error('Lab map failed to load',e); document.getElementById('objective').textContent='MAP LOAD ERROR — check GLB filename';});
 
-// Low-poly stalking creature (placeholder enemy model)
+// Creepy Ape: a hunched, long-armed low-poly ape creature built from 3D meshes.
 const monster=new THREE.Group(); scene.add(monster);
-const dark=new THREE.MeshStandardMaterial({color:0x101416,roughness:.96});
-const skin=new THREE.MeshStandardMaterial({color:0x343b3b,roughness:1});
-const eyeMat=new THREE.MeshBasicMaterial({color:0xff2020});
-function capsule(parent,r,len,mat,pos){const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,len,3,6),mat);m.position.set(...pos);parent.add(m);return m;}
-capsule(monster,.42,1.05,dark,[0,1.15,0]);
-const head=new THREE.Mesh(new THREE.SphereGeometry(.38,8,6),skin);head.position.set(0,2.05,-.05);monster.add(head);
-for(const x of [-.16,.16]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.065,6,5),eyeMat);eye.position.set(x,2.08,-.36);monster.add(eye);}
-for(const x of [-.52,.52]){capsule(monster,.14,.95,dark,[x,.95,-.02]).rotation.z=x<0?-.35:.35;capsule(monster,.13,.9,dark,[x*.8,.18,.02]).rotation.z=x<0?-.1:.1;}
+const dark=new THREE.MeshStandardMaterial({color:0x090d0e,roughness:.94});
+const fur=new THREE.MeshStandardMaterial({color:0x202829,roughness:1});
+const faceMat=new THREE.MeshStandardMaterial({color:0x55504a,roughness:1});
+const mouthMat=new THREE.MeshStandardMaterial({color:0x170708,roughness:1});
+const toothMat=new THREE.MeshStandardMaterial({color:0xd8d0b8,roughness:.8});
+const eyeMat=new THREE.MeshBasicMaterial({color:0xff1717});
+function apePart(parent,geo,mat,pos,scale){const m=new THREE.Mesh(geo,mat);m.position.set(...pos);if(scale)m.scale.set(...scale);parent.add(m);return m;}
+function apeCapsule(parent,r,len,mat,pos,rot){const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,len,4,7),mat);m.position.set(...pos);if(rot)m.rotation.set(...rot);parent.add(m);return m;}
+apePart(monster,new THREE.SphereGeometry(1,10,8),fur,[0,1.2,0],[.62,.78,.43]);
+apePart(monster,new THREE.SphereGeometry(1,9,7),dark,[0,2.12,.08],[.48,.48,.43]);
+apePart(monster,new THREE.SphereGeometry(1,8,6),faceMat,[0,2.02,.43],[.34,.25,.16]);
+apePart(monster,new THREE.SphereGeometry(1,8,6),mouthMat,[0,1.84,.49],[.25,.13,.08]);
+for(const x of [-.18,.18]){
+ apePart(monster,new THREE.SphereGeometry(.105,7,6),dark,[x,2.2,.43],[1,1,.55]);
+ apePart(monster,new THREE.SphereGeometry(.052,7,6),eyeMat,[x,2.2,.505],[1,1,.6]);
+ apePart(monster,new THREE.SphereGeometry(.12,7,5),fur,[x*2.35,2.14,.02],[.8,1.15,.45]);
+ const tooth=apePart(monster,new THREE.ConeGeometry(.045,.13,5),toothMat,[x*.72,1.79,.555]);tooth.rotation.x=Math.PI;
+}
+apePart(monster,new THREE.SphereGeometry(.075,7,5),dark,[0,2.02,.57],[1,.65,.7]);
+const monsterArms=[];
+for(const side of [-1,1]){
+ const arm=new THREE.Group();arm.position.set(side*.48,1.65,0);monster.add(arm);monsterArms.push(arm);
+ apeCapsule(arm,.19,.65,fur,[side*.13,-.43,0],[0,0,side*-.16]);
+ apeCapsule(arm,.16,.62,dark,[side*.23,-1.02,.08],[0,0,side*-.22]);
+ apePart(arm,new THREE.SphereGeometry(.23,8,6),dark,[side*.28,-1.43,.16],[.9,.75,1.15]);
+ for(let j=0;j<3;j++)apePart(arm,new THREE.SphereGeometry(.065,6,5),faceMat,[side*(.16+j*.11),-1.57,.25],[.8,1.2,.8]);
+}
+for(const side of [-1,1]){
+ apeCapsule(monster,.2,.43,dark,[side*.31,.38,-.02],[0,0,side*.08]);
+ apePart(monster,new THREE.SphereGeometry(.19,7,6),dark,[side*.32,.12,.12],[1,.7,1.2]);
+}
 monster.position.set(11,0,-7); monster.visible=false;
 
 const controllers=[]; const handMeshes=[]; const prevHands=[new THREE.Vector3(),new THREE.Vector3()]; const handVel=[new THREE.Vector3(),new THREE.Vector3()]; let locomotionReady=false;
@@ -138,7 +161,10 @@ function animate(){
   }
   if(map&&!monster.visible)monster.visible=true;
   const player=new THREE.Vector3(rig.position.x,0,rig.position.z);const mp=new THREE.Vector3(monster.position.x,0,monster.position.z);const delta=player.sub(mp);const dist=delta.length();
-  if(dist<13){delta.normalize();monster.position.x+=delta.x*dt*(dist<5?1.7:1.05);monster.position.z+=delta.z*dt*(dist<5?1.7:1.05);monster.lookAt(rig.position.x,1,rig.position.z);}
+  if(dist<13){delta.normalize();monster.position.x+=delta.x*dt*(dist<5?1.7:1.05);monster.position.z+=delta.z*dt*(dist<5?1.7:1.05);monster.lookAt(rig.position.x,1,rig.position.z);
+   const armSwing=Math.sin(performance.now()*.006)*.16;
+   monsterArms[0].rotation.x=armSwing;monsterArms[1].rotation.x=-armSwing;
+   monster.position.y=Math.abs(Math.sin(performance.now()*.004))*.035;}
   if(dist<1.25)respawn();
   // Exit zone near the entrance
   if(Math.abs(rig.position.x)<3.0&&rig.position.z<-10.0){document.getElementById('objective').textContent='EXIT REACHED — YOU ESCAPED';monster.visible=false;}
